@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>mycel.js — 單檔 HTML 組件</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 16px; color: #222; }
+    h2 { border-bottom: 2px solid #eee; padding-bottom: 6px; margin-top: 40px; }
+    input, button { font-size: 15px; padding: 6px 10px; }
+    button { cursor: pointer; }
+    .card { border: 1px solid #ddd; border-radius: 10px; padding: 16px; margin-top: 12px; }
+  </style>
+
+  <!-- 宣告式 import 組件：標籤即可直接使用 -->
+  <!-- 只 import x-panel；x-counter 由 x-panel 內部自己 import -->
+  <link rel="component" href="./components/x-panel.html" as="x-panel" />
+  <link rel="component" href="./components/x-todo.html" as="x-todo" />
+  <link rel="component" href="./components/x-toggle.html" as="x-toggle" />
+  <link rel="component" href="./components/x-card.html" as="x-card" />
+
+  <script type="module" src="./mycel.js"></script>
+</head>
+<body>
+  <h1>mycel.js — 單檔 HTML 組件</h1>
+  <p>每個 <code>.html</code> 檔就是一個組件，可互相 import。需透過 HTTP 提供（<code>node server.mjs</code>）。</p>
+
+  <h2>① 組件互相 import：&lt;x-panel&gt; → &lt;x-counter&gt;</h2>
+  <x-panel title="第一個面板"></x-panel>
+  <x-panel title="第二個面板"></x-panel>
+
+  <h2>② 單檔組件裡的雙向綁定 + 列表：&lt;x-todo&gt;</h2>
+  <div class="card">
+    <x-todo></x-todo>
+  </div>
+
+  <h2>③ 直接在 HTML 宣告變數（m-data）＋ 重整保留（m-persist）</h2>
+  <p>改數值或打名字後重新整理，狀態會保留（存在 localStorage）。</p>
+  <div class="card" m-data="{ count: 0, name: '', inc() { this.count++ } }" m-persist="demo3">
+    <p>
+      <button @click="count--">−</button>
+      <strong>{{ count }}</strong>
+      <button @click="inc()">＋</button>
+    </p>
+    <p>
+      名字：<input m-model="name" placeholder="就地雙向綁定" />
+      → 你好 {{ name || '？' }}（{{ name.length }} 字）
+    </p>
+    <p m-show="count > 5">🎉 count 超過 5 了！</p>
+  </div>
+
+  <h2>④ 宣告式取資料（m-fetch，零 JS）</h2>
+  <!-- m-data 宣告變數；m-fetch 把 JSON 灌進 users；輸入框即時重抓（URL 含插值） -->
+  <div class="card" m-data="{ users: [], q: '' }">
+    <p>搜尋作者：<input m-model="q" placeholder="輸入名字過濾…" /></p>
+    <ul m-fetch="/api/search?q={{ q }}" m-into="users">
+      <li m-for="u in users">{{ u.name }} — <code>{{ u.repo }}</code></li>
+    </ul>
+    <p m-show="users.length === 0">查無結果</p>
+  </div>
+
+  <h2>⑤ 連組件都不用寫 JS：無 &lt;script&gt; 的 &lt;x-toggle&gt;</h2>
+  <div class="card">
+    <x-toggle></x-toggle>
+  </div>
+
+  <h2>⑥ 條件渲染（m-if / m-else，零 JS）</h2>
+  <div class="card" m-data="{ vip: false }">
+    <label><input type="checkbox" m-model="vip" /> 我是 VIP</label>
+    <p m-if="vip">🌟 歡迎 VIP，享 8 折！</p>
+    <p m-else>一般會員價。</p>
+  </div>
+
+  <h2>⑦ 跨組件共享狀態（$store + m-store，零 JS）</h2>
+  <!-- m-store 宣告式初始化全域狀態；下面兩個獨立 scope 都讀寫同一份 -->
+  <div class="card" m-store="{ likes: 0 }">
+    <div m-data="{}" style="margin-bottom:8px">
+      元件 A：<button @click="$store.likes++">👍 按讚</button>
+    </div>
+    <div m-data="{}">
+      元件 B 看到的讚數：<strong>{{ $store.likes }}</strong>
+      <button @click="$store.likes = 0">歸零</button>
+    </div>
+  </div>
+
+  <h2>⑧ 寫入資料（m-post + m-then，零 JS）</h2>
+  <!-- 載入時 GET 進 list；表單 submit 時 POST，成功後把回傳的新物件 push 進 list 並清空欄位 -->
+  <div class="card" m-data="{ list: [], name: '', repo: '', added(u) { this.list.push(u); this.name = ''; this.repo = ''; } }"
+       m-fetch="/api/users" m-into="list">
+    <form m-post="/api/users" m-then="added($e)">
+      <input name="name" m-model="name" placeholder="名字" required />
+      <input name="repo" m-model="repo" placeholder="repo" />
+      <button>新增</button>
+    </form>
+    <ul>
+      <li m-for="u in list" m-key="u.name">{{ u.name }} — <code>{{ u.repo }}</code></li>
+    </ul>
+  </div>
+
+  <h2>⑨ 路由（m-link / m-route，零 JS）</h2>
+  <div class="card">
+    <nav>
+      <a m-link="/">首頁</a> ｜
+      <a m-link="/about">關於</a> ｜
+      <a m-link="/users/42">使用者 42</a>
+    </nav>
+    <hr />
+    <div m-route="/">🏠 這是首頁</div>
+    <div m-route="/about">ℹ️ 關於我們</div>
+    <div m-route="/users/:id">👤 使用者 ID = <strong>{{ $route.params.id }}</strong></div>
+  </div>
+
+  <h2>⑩ 組件插槽 &lt;slot&gt;（內容投影，零 JS）</h2>
+  <!-- 投影進去的內容仍綁定「外層」scope：改輸入框 → 卡片標題即時更新 -->
+  <div class="card" m-data="{ who: '世界' }">
+    <x-card>
+      <span slot="title">給 {{ who }} 的卡片</span>
+      <p>這段在預設插槽，下面的輸入框也是：</p>
+      <input m-model="who" placeholder="改我，標題會變" />
+    </x-card>
+  </div>
+
+  <h2>⑪ m-ref：直接取得 DOM 元素（零 JS）</h2>
+  <div class="card" m-data="{}">
+    <input m-ref="box" placeholder="點按鈕會聚焦到我" />
+    <button @click="$refs.box.focus()">聚焦輸入框</button>
+    <button @click="$refs.box.value = ''">清空</button>
+  </div>
+
+  <h2>⑫ 表單驗證（原生 HTML5，零 JS）</h2>
+  <!-- required / type=email / min 由瀏覽器驗證；未通過會擋下送出並顯示提示 -->
+  <div class="card" m-data="{ result: '' }">
+    <form m-post="/api/echo" m-into="result">
+      <p><input name="email" type="email" required placeholder="email（必填且須合法）" /></p>
+      <p><input name="age" type="number" min="18" placeholder="年齡（≥ 18）" /></p>
+      <button>送出</button>
+    </form>
+    <p m-show="result">✅ 伺服器收到：<code>{{ JSON.stringify(result) }}</code></p>
+  </div>
+</body>
+</html>

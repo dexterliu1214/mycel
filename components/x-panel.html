@@ -1,0 +1,23 @@
+<!-- 單檔組件：x-panel。它自己 import 了另一個組件 x-counter 並使用 -->
+<link rel="component" href="./x-counter.html" as="x-counter" />
+
+<template>
+  <div class="panel">
+    <h3>{{ title }}</h3>
+    <p class="hint">標題來自 prop；下面是被本組件 import 進來的 &lt;x-counter&gt;：</p>
+    <x-counter></x-counter>
+    <x-counter></x-counter>
+  </div>
+</template>
+
+<style>
+  .panel { border: 1px dashed #4a90d9; border-radius: 10px; padding: 14px; }
+  h3 { margin: 0 0 6px; }
+  .hint { color: #888; font-size: 14px; margin: 0 0 10px; }
+</style>
+
+<script>
+  export default {
+    props: ['title'], // 從 attribute 讀入
+  };
+</script>

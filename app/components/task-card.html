@@ -1,0 +1,23 @@
+<!-- 任務卡片：透過響應式 prop :task 接收任務物件；刪除/拖曳直接操作 $store -->
+<template>
+  <article class="task" m-drag="task" :class="'pri-'+task.priority">
+    <a class="t-title" m-link="/task/{{ task.id }}">{{ task.title }}</a>
+    <div class="t-meta">優先：{{ task.priority }}　#{{ task.id }}　⋮⋮ 拖我</div>
+    <button class="del"
+            m-delete="/api/tasks/{{ task.id }}"
+            m-then="$store.removed(task)">✕ 刪除</button>
+  </article>
+</template>
+
+<style>
+  :host { display:block; margin-bottom:8px; }
+  .task { background:var(--bg); border-radius:8px; padding:10px; border-left:4px solid var(--muted); cursor:grab; }
+  .task.m-dragging { opacity:.4; }
+  .task.pri-high { border-left-color:#e2574c; }
+  .task.pri-med  { border-left-color:#e2a23b; }
+  .task.pri-low  { border-left-color:#3ba85a; }
+  .t-title { display:block; font-weight:600; color:var(--ink); text-decoration:none; }
+  .t-title:hover { color:var(--accent); }
+  .t-meta { font-size:12px; color:var(--muted); margin:4px 0; }
+  .del { font-size:12px; color:#e2574c; }
+</style>

@@ -1,0 +1,13 @@
+<!-- 單檔組件：x-card，示範 <slot> 內容投影（具名 + 預設 + fallback） -->
+<template>
+  <div class="card-inner">
+    <header class="card-title"><slot name="title">（無標題）</slot></header>
+    <div class="card-body"><slot>（沒有內容）</slot></div>
+  </div>
+</template>
+
+<style>
+  .card-inner { border: 1px solid #4a90d9; border-radius: 10px; overflow: hidden; }
+  .card-title { background: #4a90d9; color: #fff; padding: 8px 12px; font-weight: bold; }
+  .card-body { padding: 12px; }
+</style>

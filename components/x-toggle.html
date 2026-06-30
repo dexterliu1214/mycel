@@ -1,0 +1,11 @@
+<!-- 無 <script> 的單檔組件：狀態用模板根的 m-data 宣告，完全零 JS -->
+<template>
+  <span m-data="{ open: false }">
+    <button @click="open = !open">{{ open ? '收合 ▲' : '展開 ▼' }}</button>
+    <span m-show="open"> ← 我是沒有 &lt;script&gt; 的可重用組件！</span>
+  </span>
+</template>
+
+<style>
+  button { font-size: 14px; }
+</style>

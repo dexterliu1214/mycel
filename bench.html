@@ -1,0 +1,86 @@
+<!doctype html>
+<!-- mycel.js micro-benchmark：js-framework-benchmark 的標準操作集（keyed）。
+     node server.mjs 後開 http://localhost:5173/bench.html
+     量的是 JS 反應式 + DOM 變更 + 強制 layout（不含 paint）。 -->
+<meta charset="utf-8" />
+<title>mycel.js micro-benchmark</title>
+<style>
+  body { font: 13px/1.5 ui-monospace, monospace; padding: 24px; }
+  table { display: none; } /* 量的是建構成本，不必看 */
+  .danger { background: #fdd; }
+  #out { font-size: 14px; white-space: pre; }
+  h1 { font: 600 16px system-ui; }
+</style>
+<h1>mycel.js micro-benchmark</h1>
+<div id="app" m-data="{ rows: [], selected: 0, sel(id){ this.selected = id }, del(id){ this.rows = this.rows.filter(r => r.id !== id) } }">
+  <table><tbody>
+    <tr m-for="row in rows" m-key="row.id" :class="{ danger: row.id === selected }">
+      <td>{{ row.id }}</td>
+      <td><a @click="sel(row.id)">{{ row.label }}</a></td>
+      <td><a @click="del(row.id)">x</a></td>
+    </tr>
+  </tbody></table>
+</div>
+<div id="out">running…</div>
+<script type="module">
+  import { nextTick } from './mycel.js';
+  const st = document.getElementById('app')._mycelScope;
+
+  const A = ['pretty','large','big','small','tall','short','long','handsome','plain','quaint','clean','elegant','easy','angry','crazy','helpful','mushy','odd','unsightly','adorable','important','inexpensive','cheap','expensive','fancy'];
+  const C = ['red','yellow','blue','green','pink','brown','purple','white','black','orange'];
+  const N = ['table','chair','house','bbq','desk','car','pony','cookie','sandwich','burger','pizza','mouse','keyboard'];
+  let nextId = 1;
+  const rnd = (n) => Math.round(Math.random() * 1000) % n;
+  function build(n) {
+    const a = new Array(n);
+    for (let i = 0; i < n; i++) a[i] = { id: nextId++, label: A[rnd(A.length)] + ' ' + C[rnd(C.length)] + ' ' + N[rnd(N.length)] };
+    return a;
+  }
+  const layout = () => document.body.offsetHeight; // 強制 reflow，把 DOM 變更算進來
+  // 批次後更新在 microtask 才套用 → 量到 nextTick flush 為止（含實際 DOM 變更）
+  async function bench(name, fn, runs = 1) {
+    const ts = [];
+    for (let r = 0; r < runs; r++) {
+      const t0 = performance.now();
+      fn();
+      await nextTick();
+      layout();
+      ts.push(performance.now() - t0);
+    }
+    ts.sort((a, b) => a - b);
+    return { name, median: ts[ts.length >> 1], min: ts[0], runs };
+  }
+  const reset = async (n) => { st.rows = build(n); await nextTick(); layout(); };
+
+  const results = [];
+  try {
+    await reset(1000); st.rows = []; await nextTick(); // 暖機
+
+    results.push(await bench('create 1,000', () => { st.rows = build(1000); }, 5));
+    results.push(await bench('replace all 1,000', () => { st.rows = build(1000); }, 5));
+
+    await reset(1000);
+    results.push(await bench('update every 10th (1k)', () => { const r = st.rows; for (let i = 0; i < r.length; i += 10) r[i].label += ' !'; }, 5));
+    results.push(await bench('select row (1k)', () => { st.selected = st.rows[rnd(900)].id; }, 5));
+
+    await reset(1000);
+    results.push(await bench('swap 2 rows (1k)', () => { const a = st.rows, t = a[1]; a[1] = a[998]; a[998] = t; }, 5));
+
+    await reset(1000);
+    results.push(await bench('remove 1 row (1k)', () => { st.del(st.rows[rnd(900)].id); }, 5));
+
+    await reset(1000);
+    results.push(await bench('clear 1,000', () => { st.rows = []; }, 5));
+
+    results.push(await bench('create 10,000', () => { st.rows = build(10000); }, 3));
+    results.push(await bench('append 1,000 to 10k', () => { st.rows = st.rows.concat(build(1000)); }, 3));
+    await reset(10000);
+    results.push(await bench('clear 10,000', () => { st.rows = []; }, 1)); // 清滿的清單才有意義
+  } catch (e) {
+    results.push({ name: 'ERROR: ' + e.message, median: 0, min: 0, runs: 0 });
+  }
+
+  document.getElementById('out').textContent =
+    results.map(r => `${r.name.padEnd(24)} median ${r.median.toFixed(1).padStart(7)} ms   (min ${r.min.toFixed(1)}, n=${r.runs})`).join('\n');
+  console.log('[bench] done');
+</script>

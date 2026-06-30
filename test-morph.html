@@ -1,0 +1,92 @@
+<!doctype html>
+<!-- morph 自測頁：node server.mjs 後開 http://localhost:5173/test-morph.html -->
+<!-- 全綠 = morph 正確（就地更新、保留焦點、不洩漏結構）。任何紅色就是 morph 壞了。 -->
+<meta charset="utf-8" />
+<title>morph self-test</title>
+<style>
+  body { font: 14px/1.6 system-ui; padding: 24px; }
+  li { list-style: none; }
+  .pass::before { content: '✅ '; }
+  .fail::before { content: '❌ '; color: red; }
+  .fail { color: red; font-weight: bold; }
+</style>
+<ul id="out"></ul>
+<script type="module">
+  import { morph } from './mycel.js';
+
+  const out = document.getElementById('out');
+  let failed = 0;
+  const ok = (name, cond) => {
+    const li = document.createElement('li');
+    li.className = cond ? 'pass' : 'fail';
+    li.textContent = name;
+    out.appendChild(li);
+    if (!cond) failed++;
+  };
+  // morph 進一個離線容器測即可（focus 測試需在 document 內，另外處理）
+  const make = (html) => {
+    const d = document.createElement('div');
+    d.innerHTML = html;
+    return d;
+  };
+
+  // 1) 同結構、只改文字 → 文字更新，節點身分不變（沒被重建）
+  {
+    const el = make('<p>hi</p>');
+    const p = el.firstChild;
+    morph(el, '<p>bye</p>');
+    ok('改文字：textContent 更新', el.firstChild.textContent === 'bye');
+    ok('改文字：節點重用（未重建）', el.firstChild === p);
+  }
+
+  // 2) 屬性新增 / 變更 / 移除
+  {
+    const el = make('<a href="/a" data-x="1">L</a>');
+    morph(el, '<a href="/b" data-y="2">L</a>');
+    const a = el.firstChild;
+    ok('屬性：變更 href', a.getAttribute('href') === '/b');
+    ok('屬性：移除消失的 data-x', !a.hasAttribute('data-x'));
+    ok('屬性：新增 data-y', a.getAttribute('data-y') === '2');
+  }
+
+  // 3) 尾端新增 / 移除節點
+  {
+    const el = make('<i>1</i><i>2</i>');
+    morph(el, '<i>1</i>');
+    ok('移除：多餘尾節點被刪', el.childNodes.length === 1 && el.firstChild.textContent === '1');
+    morph(el, '<i>1</i><i>2</i><i>3</i>');
+    ok('新增：補上新尾節點', el.childNodes.length === 3 && el.lastChild.textContent === '3');
+  }
+
+  // 4) 標籤改變 → 整顆替換
+  {
+    const el = make('<span>x</span>');
+    morph(el, '<div>x</div>');
+    ok('換標籤：span → div 被替換', el.firstChild.nodeName === 'DIV');
+  }
+
+  // 5) input value（property）：非聚焦時同步
+  {
+    const el = make('<input value="a" />');
+    morph(el, '<input value="b" />');
+    ok('input：非聚焦時 value 同步', el.firstChild.value === 'b');
+  }
+
+  // 6) 關鍵：聚焦中的 input 不被 morph 踢掉焦點、不被覆蓋輸入值
+  {
+    document.body.appendChild(make('<input id="live" value="server" />'));
+    const wrap = document.getElementById('live').parentNode;
+    const input = document.getElementById('live');
+    input.focus();
+    input.value = 'user-typing'; // 模擬使用者正在輸入
+    morph(wrap, '<input id="live" value="server2" />');
+    ok('聚焦：焦點保留', document.activeElement === input);
+    ok('聚焦：不覆蓋使用者輸入值', input.value === 'user-typing');
+    wrap.remove();
+  }
+
+  const banner = document.createElement('h2');
+  banner.textContent = failed ? `❌ ${failed} 項失敗` : '✅ 全部通過';
+  banner.style.color = failed ? 'red' : 'green';
+  out.before(banner);
+</script>

@@ -1,0 +1,22 @@
+<!-- 統計：純讀 $store 的衍生資料 -->
+<template>
+  <div class="stats" m-let="{ tasks, cols } = $store">
+    <h2>統計</h2>
+    <p>總任務數：<strong>{{ tasks.length }}</strong></p>
+    <ul>
+      <li m-for="col in cols">
+        {{ col.label }}：<strong>{{ $store.count(col.key) }}</strong>
+        （{{ $store.percent(col.key) }}%）
+      </li>
+    </ul>
+    <p>依優先：高 {{ $store.byPriority('high') }}
+       中 {{ $store.byPriority('med') }}
+       低 {{ $store.byPriority('low') }}</p>
+    <p><a m-link="/">← 回看板</a></p>
+  </div>
+</template>
+
+<style>
+  .stats { padding:16px; }
+  a { color:var(--accent); }
+</style>

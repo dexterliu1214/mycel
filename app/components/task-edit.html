@@ -1,0 +1,30 @@
+<!-- 任務編輯：用 $route.params.id 找任務，直接雙向綁定其欄位，PUT 儲存 -->
+<template>
+  <div class="edit">
+    <p m-if="!$store.taskById($route.params.id)">
+      找不到任務 #{{ $route.params.id }}。<a m-link="/">回看板</a>
+    </p>
+    <!-- m-let：把任務取一次別名為 task，下面就清爽多了 -->
+    <div m-else m-let="task = $store.taskById($route.params.id)">
+      <h2>編輯任務 #{{ task.id }}</h2>
+      <label>標題：<input m-model="task.title" style="width:60%" /></label>
+      <label>優先：
+        <select m-model="task.priority">
+          <option value="low">低</option><option value="med">中</option><option value="high">高</option>
+        </select>
+      </label>
+      <button class="primary"
+              m-put="/api/tasks/{{ task.id }}"
+              m-body="task"
+              m-then="$store.toast = '已儲存'">儲存</button>
+      <a m-link="/" style="margin-left:10px">← 回看板</a>
+    </div>
+  </div>
+</template>
+
+<style>
+  .edit { padding:16px; }
+  label { display:block; margin:8px 0; }
+  .primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  a { color:var(--accent); }
+</style>

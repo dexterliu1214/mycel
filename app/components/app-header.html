@@ -1,0 +1,26 @@
+<!-- 頂部列：導航 / 搜尋 / 篩選 / 主題 / 新增。狀態全讀寫 $store -->
+<template>
+  <header m-let="filter = $store.filter">
+    <strong>📋 MiniBoard</strong>
+    <a m-link="/">看板</a>
+    <a m-link="/stats">統計</a>
+    <span class="spacer"></span>
+    <input m-model="filter.q" placeholder="搜尋標題…" />
+    <select m-model="filter.priority">
+      <option value="all">全部優先</option>
+      <option value="high">高</option>
+      <option value="med">中</option>
+      <option value="low">低</option>
+    </select>
+    <button @click="$store.clearFilter()">清除</button>
+    <button @click="$store.toggleTheme()">{{ $store.themeIcon() }}</button>
+    <button class="primary" @click="$store.openAdd()">＋ 新增</button>
+  </header>
+</template>
+
+<style>
+  header { display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:12px 16px; background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:10; }
+  a { color:var(--accent); text-decoration:none; font-weight:600; }
+  .spacer { flex:1; }
+  .primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+</style>

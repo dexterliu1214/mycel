@@ -1,0 +1,86 @@
+<!doctype html>
+<!-- 路由守衛 + 全域請求設定 自測頁：node server.mjs 後開 http://localhost:5173/test-features.html -->
+<!-- 全綠 = 兩功能正確。 -->
+<meta charset="utf-8" />
+<title>features self-test</title>
+<style>
+  body { font: 14px/1.6 system-ui; padding: 24px; }
+  li { list-style: none; }
+  .pass::before { content: '✅ '; }
+  .fail { color: red; font-weight: bold; }
+  .fail::before { content: '❌ '; }
+  nav a { display: none; } /* 測試用導航，不需顯示 */
+</style>
+<nav>
+  <a id="toOk" m-link="/ok">ok</a>
+  <a id="toAdmin" m-link="/admin">admin</a>
+  <a id="toBlocked" m-link="/blocked">blocked</a>
+</nav>
+<ul id="out"></ul>
+<script type="module">
+  import { beforeEach, route, http, start } from './mycel.js';
+
+  const out = document.getElementById('out');
+  let failed = 0;
+  const ok = (name, cond) => {
+    const li = document.createElement('li');
+    li.className = cond ? 'pass' : 'fail';
+    li.textContent = name;
+    out.appendChild(li);
+    if (!cond) failed++;
+  };
+
+  // ---- 全域請求設定 ----
+  {
+    const calls = [];
+    const realFetch = window.fetch;
+    window.fetch = (url, init) => {
+      calls.push({ url, init });
+      return Promise.resolve(new Response('[]', { headers: { 'content-type': 'application/json' } }));
+    };
+    http.baseURL = '/base';
+    http.headers = { Authorization: 'Bearer T' };
+    http.credentials = 'include';
+
+    const root = document.createElement('div');
+    root.innerHTML = '<div m-data="{r:[]}"><ul m-get="/api/x" m-into="r"></ul></div>';
+    await start(root); // GET trigger=load → 同步呼叫(stub) fetch
+    await new Promise((r) => setTimeout(r, 10));
+
+    ok('http: baseURL 前綴相對路徑', calls[0]?.url === '/base/api/x');
+    ok('http: 帶上 Authorization header', calls[0]?.init.headers.Authorization === 'Bearer T');
+    ok('http: credentials = include', calls[0]?.init.credentials === 'include');
+
+    // 絕對 URL 不套 baseURL
+    const root2 = document.createElement('div');
+    root2.innerHTML = '<div m-data="{r:[]}"><ul m-get="https://api.example.com/y" m-into="r"></ul></div>';
+    await start(root2);
+    await new Promise((r) => setTimeout(r, 10));
+    ok('http: 絕對 URL 不套 baseURL', calls[1]?.url === 'https://api.example.com/y');
+
+    window.fetch = realFetch;
+    http.baseURL = '';
+    http.headers = {};
+    http.credentials = 'same-origin';
+  }
+
+  // ---- 路由守衛 ----
+  {
+    beforeEach((to) => (to === '/admin' ? '/login' : undefined)); // 重導
+    beforeEach((to) => (to === '/blocked' ? false : undefined)); // 擋下
+
+    document.getElementById('toOk').click();
+    ok('guard: 放行普通導航', route.path === '/ok');
+
+    document.getElementById('toAdmin').click();
+    ok('guard: /admin 重導 → /login', route.path === '/login');
+
+    document.getElementById('toBlocked').click();
+    ok('guard: /blocked 被擋下(路徑不變)', route.path === '/login');
+  }
+
+  const banner = document.createElement('h2');
+  banner.textContent = failed ? `❌ ${failed} 項失敗` : '✅ 全部通過';
+  banner.style.color = failed ? 'red' : 'green';
+  out.before(banner);
+</script>

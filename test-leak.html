@@ -1,0 +1,58 @@
+<!doctype html>
+<!-- effect 洩漏回歸測試：node server.mjs 後開 http://localhost:5173/test-leak.html -->
+<!-- 驗證 m-for 區塊移除後，其綁定 effect 確實停掉（不再對脫離節點空轉）。 -->
+<meta charset="utf-8" />
+<title>effect leak self-test</title>
+<style>
+  body { font: 14px/1.6 system-ui; padding: 24px; }
+  li { list-style: none; }
+  .pass::before { content: '✅ '; }
+  .fail { color: red; font-weight: bold; }
+  .fail::before { content: '❌ '; }
+  #host { display: none; }
+</style>
+<!-- hit() 每次被求值就 +1，用來偵測 effect 是否仍在執行 -->
+<div id="host" m-data="{ items: [{ id: 1 }], tick: 0, hit() { window.__evals = (window.__evals || 0) + 1; return ''; } }">
+  <span m-for="it in items" m-key="it.id" m-text="hit() + tick"></span>
+</div>
+<ul id="out"></ul>
+<script type="module">
+  import { nextTick } from './mycel.js'; // 載入即自動 start()，同步綁定 #host
+
+  const out = document.getElementById('out');
+  let failed = 0;
+  const ok = (name, cond) => {
+    const li = document.createElement('li');
+    li.className = cond ? 'pass' : 'fail';
+    li.textContent = name;
+    out.appendChild(li);
+    if (!cond) failed++;
+  };
+
+  const st = document.getElementById('host')._mycelScope;
+
+  await nextTick();
+  ok('初次渲染：hit() 呼叫一次', window.__evals === 1);
+
+  // 控制組：區塊還在時，改 tick → 該 effect 應重跑（證明我們量的是對的 effect）
+  st.tick = 1;
+  await nextTick();
+  ok('control：區塊在場時對 tick 有反應', window.__evals === 2);
+
+  // 移除唯一區塊
+  st.items = [];
+  await nextTick();
+
+  // 關鍵：區塊移除後再狂改 tick → 已停的 effect 不該再執行
+  const before = window.__evals;
+  st.tick = 2;
+  st.tick = 3;
+  st.tick = 4;
+  await nextTick();
+  ok('區塊移除後 effect 已停（無洩漏 / 不空轉）', window.__evals === before);
+
+  const banner = document.createElement('h2');
+  banner.textContent = failed ? `❌ ${failed} 項失敗` : '✅ 全部通過';
+  banner.style.color = failed ? 'red' : 'green';
+  out.before(banner);
+</script>

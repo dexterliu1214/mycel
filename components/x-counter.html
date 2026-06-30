@@ -1,0 +1,18 @@
+<!-- 單檔組件：x-counter（葉組件，自己管自己的狀態） -->
+<template>
+  <button @click="n--">−</button>
+  <strong>{{ n }}</strong>
+  <button @click="n++">＋</button>
+</template>
+
+<style>
+  :host { display: inline-flex; gap: 8px; align-items: center; }
+  strong { min-width: 2ch; text-align: center; }
+  button { width: 32px; }
+</style>
+
+<script>
+  export default {
+    data: () => ({ n: 0 }),
+  };
+</script>

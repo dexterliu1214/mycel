@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <base href="/app/" />
+  <title>MiniBoard — mycel.js 壓測</title>
+
+  <!-- 共享狀態與行為寫在獨立 JS 模組，載入後併入 $store -->
+  <link rel="store" href="/app/store.js" />
+  <!-- 畫面拆成數個「區塊」組件 -->
+  <link rel="component" href="/app/components/app-header.html" as="app-header" />
+  <link rel="component" href="/app/components/board-view.html" as="board-view" />
+  <link rel="component" href="/app/components/stats-view.html" as="stats-view" />
+  <link rel="component" href="/app/components/task-edit.html" as="task-edit" />
+  <link rel="component" href="/app/components/task-modal.html" as="task-modal" />
+  <script type="module" src="/mycel.js"></script>
+
+  <style>
+    :root { --bg:#f4f5f7; --card:#fff; --ink:#222; --muted:#888; --line:#e1e1e1; --accent:#4a90d9; }
+    .theme-dark { --bg:#1c2230; --card:#27304a; --ink:#e8eaf0; --muted:#9aa3b8; --line:#39425c; --accent:#6aa9ee; }
+    body { margin:0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--ink); transition: background .2s, color .2s; }
+    input, select, button { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:inherit; }
+    button { cursor:pointer; }
+    .toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#333; color:#fff; padding:10px 16px; border-radius:8px; z-index:60; box-shadow:0 6px 20px rgba(0,0,0,.3); }
+    .toast button { background:transparent; border:0; color:#fff; margin-left:8px; }
+  </style>
+</head>
+
+<body>
+  <!-- 狀態與方法都在 $store（見 store.js）；這裡只負責版面，並 GET 載入任務 -->
+  <div class="app" :class="'theme-'+$store.theme"
+       m-fetch="/api/tasks" m-into="$store.tasks">
+
+    <app-header></app-header>
+
+    <main>
+      <board-view m-route="/"></board-view>
+      <stats-view m-route="/stats"></stats-view>
+      <task-edit m-route="/task/:id"></task-edit>
+    </main>
+
+    <task-modal m-if="$store.modalOpen"></task-modal>
+
+    <div class="toast" m-show="$store.toast">{{ $store.toast }} <button @click="$store.toast=''">×</button></div>
+  </div>
+</body>
+</html>

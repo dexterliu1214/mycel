@@ -1,0 +1,49 @@
+<!-- 單檔組件：x-todo。示範雙向綁定（m-model）+ 列表（m-for）+ 方法 -->
+<template>
+  <div class="todo">
+    <p>
+      <input m-model="draft" placeholder="新增待辦…"
+             @keydown="$e.key==='Enter' && add()" />
+      <button @click="add()">新增</button>
+    </p>
+    <ul>
+      <li m-for="(item, i) in items">
+        <input type="checkbox" m-model="item.done" />
+        <span :class="{ done: item.done }">{{ item.text }}</span>
+        <button @click="remove(i)">刪</button>
+      </li>
+    </ul>
+    <p class="count">剩餘未完成：{{ items.filter(t => !t.done).length }} 項</p>
+  </div>
+</template>
+
+<style>
+  .todo { max-width: 360px; }
+  ul { list-style: none; padding: 0; }
+  li { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
+  .done { text-decoration: line-through; color: #999; }
+  .count { color: #888; font-size: 14px; }
+</style>
+
+<script>
+  export default {
+    data: () => ({
+      draft: '',
+      items: [
+        { text: '學會單檔組件', done: true },
+        { text: '支援雙向綁定', done: false },
+      ],
+    }),
+    methods: {
+      add() {
+        const t = this.draft.trim();
+        if (!t) return;
+        this.items.push({ text: t, done: false });
+        this.draft = '';
+      },
+      remove(i) {
+        this.items.splice(i, 1);
+      },
+    },
+  };
+</script>

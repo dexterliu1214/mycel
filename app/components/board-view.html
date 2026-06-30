@@ -1,0 +1,23 @@
+<!-- 看板：三欄可拖放。每張卡片是 <task-card>，用 :task 響應式 prop 傳入任務 -->
+<link rel="component" href="/app/components/task-card.html" as="task-card" />
+<template>
+  <div class="board">
+    <section class="col" m-for="col in $store.cols" m-drop="$store.move($item, col.key)">
+      <div m-let="items = $store.visible(col.key)">
+        <h3>{{ col.label }} <span class="cnt">{{ items.length }}</span></h3>
+        <task-card m-for="t in items" m-key="t.id" :task="t"></task-card>
+        <p class="empty" m-if="items.length === 0">（把卡片拖來這裡）</p>
+      </div>
+    </section>
+  </div>
+</template>
+
+<style>
+  .board { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; padding:16px; }
+  .col { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; min-height:120px; transition:outline .12s, background .12s; }
+  .col.m-dragover { outline:2px dashed var(--accent); outline-offset:-4px; background:color-mix(in srgb, var(--accent) 8%, var(--card)); }
+  .col > div { display:contents; } /* m-let 包裝層不影響版面 */
+  .col h3 { margin:4px 6px 10px; display:flex; justify-content:space-between; font-size:15px; }
+  .cnt { background:var(--bg); border-radius:10px; padding:0 8px; font-size:13px; color:var(--muted); }
+  .empty { color:var(--muted); font-size:13px; text-align:center; padding:10px; }
+</style>

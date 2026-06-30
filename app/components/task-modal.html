@@ -1,0 +1,25 @@
+<!-- 新增任務對話框：內部用 x-modal（slot），表單 POST 後 push 進 $store.tasks -->
+<link rel="component" href="/components/x-modal.html" as="x-modal" />
+<template>
+  <x-modal>
+    <span slot="title">新增任務</span>
+    <!-- 不寫 m-body：直接序列化表單欄位（name=...）；column 由伺服器預設為 todo -->
+    <form m-let="draft = $store.draft" m-post="/api/tasks" m-then="$store.added($e)">
+      <label>標題：
+        <input m-model="draft.title" name="title" required autofocus placeholder="必填" style="width:100%" />
+      </label>
+      <label>優先：
+        <select m-model="draft.priority" name="priority">
+          <option value="low">低</option><option value="med">中</option><option value="high">高</option>
+        </select>
+      </label>
+      <button class="primary" type="submit">建立</button>
+    </form>
+    <button slot="footer" @click="$store.modalOpen = false">取消</button>
+  </x-modal>
+</template>
+
+<style>
+  label { display:block; margin:8px 0; }
+  .primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+</style>

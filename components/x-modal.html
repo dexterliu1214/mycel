@@ -1,0 +1,24 @@
+<!-- 單檔組件：x-modal。用 slot 投影標題 / 內容 / footer。顯示與否由外層用 m-if 控制 -->
+<template>
+  <div class="x-modal-backdrop">
+    <div class="x-modal-box">
+      <div class="x-modal-head"><slot name="title">對話框</slot></div>
+      <div class="x-modal-body"><slot></slot></div>
+      <div class="x-modal-foot"><slot name="footer"></slot></div>
+    </div>
+  </div>
+</template>
+
+<style>
+  .x-modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,.45);
+    display: flex; align-items: center; justify-content: center; z-index: 50;
+  }
+  .x-modal-box {
+    background: var(--card, #fff); color: inherit; width: min(440px, 92vw);
+    border-radius: 12px; overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,.3);
+  }
+  .x-modal-head { padding: 14px 18px; font-weight: 700; font-size: 18px; border-bottom: 1px solid #8884; }
+  .x-modal-body { padding: 18px; }
+  .x-modal-foot { padding: 12px 18px; border-top: 1px solid #8884; display: flex; gap: 8px; justify-content: flex-end; }
+</style>
