@@ -72,11 +72,14 @@ function cleanup(eff) {
 // reactive(obj)：回傳深層響應式 Proxy
 // 用 WeakMap 快取，確保同一物件永遠回傳同一個 proxy（身份穩定，indexOf / === 才正確）
 const proxyCache = new WeakMap();
+const RAW = Symbol('mycel.raw'); // 讀此 key 會回傳 proxy 背後的原始物件；也用來辨識「已是自家 proxy」
 export function reactive(obj) {
   if (typeof obj !== 'object' || obj === null) return obj;
+  if (obj[RAW]) return obj; // 已是自家 proxy → 原樣回傳，避免 proxy-of-proxy（identity 才穩定）
   if (proxyCache.has(obj)) return proxyCache.get(obj);
   const proxy = new Proxy(obj, {
     get(t, k, r) {
+      if (k === RAW) return t;
       const res = Reflect.get(t, k, r);
       track(t, k);
       // 不包裝 DOM 節點（如 m-ref 存的元素），否則 this 綁定會失效
@@ -112,8 +115,19 @@ const BASE = (() => {
 })();
 const stripBase = (p) => (BASE && p.startsWith(BASE) ? p.slice(BASE.length) || '/' : p);
 
+// hash 路由（#/path）啟用時機：
+//   1) file://（origin=null，pushState 被禁、pathname 是檔案路徑比不到 "/"）
+//   2) window.__MYCEL_HASH（build 的單檔產物會設此旗標——它可能被放在任意子路徑下
+//      如 /app/index.standalone.html，pathname 路由會失準，hash 與路徑無關才穩）
+// 其餘（一般 http(s) 多頁）維持 pushState。同一份 mycel，零設定自動切換。
+const HASH =
+  typeof location !== 'undefined' &&
+  (location.protocol === 'file:' || (typeof window !== 'undefined' && window.__MYCEL_HASH));
+const readLocation = () =>
+  HASH ? location.hash.slice(1) || '/' : stripBase(location.pathname);
+
 export const route = reactive({
-  path: typeof location !== 'undefined' ? stripBase(location.pathname) : '/',
+  path: typeof location !== 'undefined' ? readLocation() : '/',
   params: {},
 });
 // 路由守衛：beforeEach(fn) 註冊；fn(to, from) 回傳字串→重導、回傳 false→擋下、其它→放行。
@@ -138,14 +152,21 @@ function navigate(to, depth = 0) {
     if (depth > 10) return console.error('[mycel] 路由守衛重導迴圈:', to);
     return navigate(next, depth + 1);
   }
-  history.pushState({}, '', BASE + to);
-  route.path = to;
+  if (HASH) {
+    // 設 hash 會觸發 hashchange → onNav 更新 route.path；hash 沒變時直接同步
+    if ((location.hash.slice(1) || '/') === to) route.path = to;
+    else location.hash = to;
+  } else {
+    history.pushState({}, '', BASE + to);
+    route.path = to;
+  }
 }
+// popstate（pushState 模式）/ hashchange（file:// 模式）共用同一處理：讀位置、過守衛、更新 route
 if (typeof window !== 'undefined') {
-  window.addEventListener('popstate', () => {
-    const to = stripBase(location.pathname);
+  window.addEventListener(HASH ? 'hashchange' : 'popstate', () => {
+    const to = readLocation();
     const next = applyGuards(to, route.path);
-    if (typeof next === 'string' && next !== to) navigate(next); // 上一頁觸發重導
+    if (typeof next === 'string' && next !== to) navigate(next); // 觸發重導
     else route.path = to; // 即使被擋下也照常顯示，瀏覽器返回鍵不該被困住
   });
 }
@@ -876,12 +897,21 @@ function bindFor(node, scope, expr) {
 
   const makeBlock = (item, i) => {
     const child = Object.create(scope); // 子 scope：原 scope 為原型，覆寫迴圈變數
-    child[itemName] = item;
-    if (idxName) child[idxName] = i;
+    let cell;
+    if (keyExpr) {
+      // keyed 重用時迴圈變數會被換掉：用響應式格子承載，讓「讀迴圈變數的 effect / 子組件 :prop 橋接」
+      // 建立依賴，換 item 時（cell.item=…）自動重跑，子組件才不會抓到過期物件。
+      cell = reactive({ item, i });
+      Object.defineProperty(child, itemName, { get: () => cell.item, enumerable: true, configurable: true });
+      if (idxName) Object.defineProperty(child, idxName, { get: () => cell.i, enumerable: true, configurable: true });
+    } else {
+      child[itemName] = item; // 無 key：整列重建，迴圈變數不會被換 → 普通賦值即可
+      if (idxName) child[idxName] = i;
+    }
     const el = tpl.cloneNode(true);
     const sc = makeScope(owner);
     withScope(sc, () => walk(el, child));
-    return { el, scope: child, sc };
+    return { el, scope: child, sc, cell };
   };
   const drop = (b) => {
     b.el.remove();
@@ -914,8 +944,8 @@ function bindFor(node, scope, expr) {
       let b = oldByKey.get(key);
       if (b) {
         oldByKey.delete(key);
-        b.scope[itemName] = item; // 同一筆（key 相同）：更新內容引用，追蹤仍有效
-        if (idxName) b.scope[idxName] = i;
+        b.cell.item = item;
+        if (idxName) b.cell.i = i;
         reused++;
       } else {
         b = makeBlock(item, i);
@@ -1091,19 +1121,29 @@ export function component(tagName, opts = {}) {
           // computed 衍生值（綁定前安裝）
           installComputed(state, opts.computed);
 
-          // 注入樣板（樣式已於定義時注入到 <head>）
+          // 注入樣板（樣式已於定義時注入到 <head>）。先在脫離文件的 holder 內綁定＋投影，
+          // 最後才接進 this：如此模板裡的自訂子元素（如掛 m-for 的 <task-card>）會等 mycel
+          // 處理完 m-for/m-if（複製、換 anchor）後、隨節點接進文件時才 upgrade。若先 appendChild
+          // 再 bind，已定義的自訂元素會在 walk 之前就 upgrade，搶走結構指令 → 子項渲染不出來。
           const holder = document.createElement('div');
           holder.innerHTML = opts.template || '';
-          while (holder.firstChild) this.appendChild(holder.firstChild);
 
-          bind(this, state); // 綁定模板（此時 slot 仍是空佔位，light DOM 尚未放入）
-          applySlots(this, lightNodes); // 把 light DOM 投影進 <slot>
+          bind(holder, state); // 綁定模板（此時 slot 仍是空佔位，light DOM 尚未放入）
+          applySlots(holder, lightNodes); // 把 light DOM 投影進 <slot>
+          while (holder.firstChild) this.appendChild(holder.firstChild); // 綁定完才接進文件
           opts.mounted && opts.mounted.call(state, this);
         });
       }
       disconnectedCallback() {
-        opts.unmounted && opts.unmounted.call(this._state, this);
-        if (this._scope) stopScope(this._scope); // 停掉本組件所有 effect
+        // keyed m-for reorder 靠 insertBefore 搬動節點，會先 disconnect 再 connect（此時
+        // connectedCallback 因 _mycel 已設而早退、不重建）。若在此立即 stopScope，搬移過的
+        // 組件 effect（含 :prop 橋接）會被誤殺、之後父層更新再也傳不進去。故延到 microtask，
+        // 屆時仍離線才真的卸載——單純搬移到時已重新接上，跳過。
+        queueMicrotask(() => {
+          if (this.isConnected) return;
+          opts.unmounted && opts.unmounted.call(this._state, this);
+          if (this._scope) stopScope(this._scope); // 停掉本組件所有 effect
+        });
       }
     }
   );
@@ -1124,7 +1164,13 @@ export function define(tag, url) {
   const abs = new URL(url, location.href).href;
 
   const p = (async () => {
-    const html = await (await fetch(abs)).text();
+    // 內聯組件：頁面裡有 <template id="tag"> 就直接用其內容，免 fetch → 可 file:// 直接開，免 server。
+    // 找不到才 fetch（需 server）。整棵組件樹都內聯時即可零 server 執行。
+    const inlineEl = document.getElementById(tag);
+    const html =
+      inlineEl && inlineEl.tagName === 'TEMPLATE'
+        ? inlineEl.innerHTML
+        : await (await fetch(abs)).text();
     const doc = new DOMParser().parseFromString(html, 'text/html');
 
     // 組件檔內若再 import 其它組件，遞迴載入（href 相對於此組件檔）
@@ -1139,10 +1185,15 @@ export function define(tag, url) {
     const scriptEl = doc.querySelector('script');
 
     let opts = {};
-    if (scriptEl && scriptEl.textContent.trim()) {
-      const blobUrl = URL.createObjectURL(
-        new Blob([scriptEl.textContent], { type: 'text/javascript' })
-      );
+    const code = scriptEl && scriptEl.textContent.trim();
+    if (code && inlineEl) {
+      // 內聯（file://）：blob module import 在 file:// 是 opaque origin 會被擋，
+      // 改用 new Function 直接取 default（腳本形如 export default {…} → return {…}）。
+      // 不支援 top-level import，但內聯組件用不到。
+      opts = new Function(code.replace(/export\s+default/, 'return')) () || {};
+    } else if (code) {
+      // fetch（server）：走 blob module import，保留完整 ES module 語意
+      const blobUrl = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
       try {
         opts = (await import(blobUrl)).default || {};
       } finally {
@@ -1168,9 +1219,18 @@ export function define(tag, url) {
 //   <link rel="store" href="./store.js">
 // 載入後會合併進 $store；方法內的 this 即指向 $store。
 export async function start(root = document) {
-  // 先載入 store 模組（在綁定前完成，確保 $store 的資料與方法都就緒）
+  // 先載入 store（在綁定前完成，確保 $store 的資料與方法都就緒）。
+  // 優先用內聯 store（build 內聯成 <script type="mycel/store">，file:// 可用，免 module import）；
+  // 否則 import 外部模組（需 server）。內聯腳本形如 export default {…} → 轉 return 後求值。
+  const inlineStore = root.querySelector('script[type="mycel/store"]');
   const storeLink = root.querySelector('link[rel="store"]');
-  if (storeLink && storeLink.getAttribute('href')) {
+  if (inlineStore && inlineStore.textContent.trim()) {
+    try {
+      Object.assign(store, new Function(inlineStore.textContent.replace(/export\s+default/, 'return'))() || {});
+    } catch (err) {
+      console.error('[mycel] 內聯 store 求值失敗:', err);
+    }
+  } else if (storeLink && storeLink.getAttribute('href')) {
     try {
       const mod = await import(new URL(storeLink.getAttribute('href'), location.href).href);
       Object.assign(store, mod.default || {});

@@ -74,6 +74,22 @@ const server = createServer(async (req, res) => {
       return json(201, t);
     }
   }
+  // 重新排序：body { id, before } → 把 id 這張放到 before 那張的位置（跨欄則採 before 的 column）。
+  // 方向感知：往下拖（原本在 target 前面）落在 target 後面、往上拖落在前面——否則相鄰時會 no-op
+  //（第1項拖到第2項抽出再插回前面等於沒動）。順序邏輯集中在伺服器，回傳完整清單供前端覆蓋。
+  if (pathname === '/api/tasks/reorder' && req.method === 'PUT') {
+    const { id, before } = await readBody();
+    const from = TASKS.findIndex((t) => t.id === id);
+    const targetIdx = TASKS.findIndex((t) => t.id === before);
+    if (from < 0 || targetIdx < 0) return json(404, { error: 'not found' });
+    const [d] = TASKS.splice(from, 1);
+    const target = TASKS.find((t) => t.id === before);
+    d.column = target.column;
+    const to = TASKS.indexOf(target);
+    TASKS.splice(from < targetIdx ? to + 1 : to, 0, d);
+    return json(200, TASKS);
+  }
+
   const mTask = pathname.match(/^\/api\/tasks\/(\d+)$/);
   if (mTask) {
     const id = Number(mTask[1]);

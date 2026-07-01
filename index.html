@@ -23,7 +23,7 @@
 </head>
 <body>
   <h1>mycel.js — 單檔 HTML 組件</h1>
-  <p>每個 <code>.html</code> 檔就是一個組件，可互相 import。需透過 HTTP 提供（<code>node server.mjs</code>）。</p>
+  <p>每個 <code>.html</code> 檔就是一個組件，可互相 import。開發時透過 HTTP 提供（<code>node server.mjs</code>）；<br>或執行 <code>node build.mjs</code> 打包成 <code>standalone.html</code>，該檔可 <code>file://</code> 直接開、免 server（④⑧⑫ 的 <code>/api</code> 除外）。</p>
 
   <h2>① 組件互相 import：&lt;x-panel&gt; → &lt;x-counter&gt;</h2>
   <x-panel title="第一個面板"></x-panel>

@@ -68,7 +68,7 @@ export default {
     this.toast = '已刪除：' + t.title;
   },
 
-  // 移動任務到某欄（樂觀更新 + 背景同步）
+  // 移動任務到某欄（拖到欄空白處；樂觀更新 + 背景同步）
   move(t, c) {
     if (!t || t.column === c) return;
     t.column = c;
@@ -77,5 +77,17 @@ export default {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ column: c }),
     }).catch(() => {});
+  },
+
+  // 重新排序：順序邏輯全在伺服器（含方向感知、跨欄 column）。直接用回傳的新清單覆蓋——
+  // 核心的 keyed m-for 會依 id 重用卡片、並讓子組件 :task 橋接重跑到新物件，參照不會過期。
+  async reorder(dragged, target) {
+    if (!dragged || !target || dragged.id === target.id) return;
+    const res = await fetch('/api/tasks/reorder', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: dragged.id, before: target.id }),
+    });
+    if (res.ok) this.tasks = await res.json();
   },
 };
