@@ -160,7 +160,14 @@ function flush() {
   let guard = 0;
   for (const eff of queue) {
     queue.delete(eff);
-    if (!eff.stopped) eff.run();
+    // 個別 effect 的例外不可中斷 flush：否則 scheduled 卡在 true，之後所有更新永久死掉
+    if (!eff.stopped) {
+      try {
+        eff.run();
+      } catch (err) {
+        console.error('[mycel] effect 執行錯誤:', err);
+      }
+    }
     // ponytail: 上限止血，循環更新不會無限掛住（正常 app 遠不及此）
     if (++guard > 100000) {
       console.error('[mycel] effect 排程超過上限，疑似循環更新');
@@ -256,6 +263,7 @@ function applyGuards(to, from) {
   }
   return to;
 }
+let guardedNav = false; // navigate() 已跑過守衛 → 其觸發的 hashchange 不再跑一次
 function navigate(to, depth = 0) {
   const next = applyGuards(to, route.path);
   if (next == null) return; // 被守衛擋下
@@ -265,9 +273,13 @@ function navigate(to, depth = 0) {
     return navigate(next, depth + 1);
   }
   if (HASH) {
-    // 設 hash 會觸發 hashchange → onNav 更新 route.path；hash 沒變時直接同步
+    // 設 hash 會觸發 hashchange → onNav 更新 route.path；hash 沒變時直接同步。
+    // 守衛已在本函式跑過，掛旗標讓 hashchange handler 跳過，避免執行兩次。
     if ((location.hash.slice(1) || '/') === to) route.path = to;
-    else location.hash = to;
+    else {
+      guardedNav = true;
+      location.hash = to;
+    }
   } else {
     history.pushState({}, '', BASE + to);
     route.path = to;
@@ -277,6 +289,11 @@ function navigate(to, depth = 0) {
 if (typeof window !== 'undefined') {
   window.addEventListener(HASH ? 'hashchange' : 'popstate', () => {
     const to = readLocation();
+    if (guardedNav) {
+      guardedNav = false;
+      route.path = to;
+      return;
+    }
     const next = applyGuards(to, route.path);
     if (typeof next === 'string' && next !== to) navigate(next); // 觸發重導
     else route.path = to; // 即使被擋下也照常顯示，瀏覽器返回鍵不該被困住
@@ -558,7 +575,11 @@ function walk(node, scope) {
     return;
   }
 
+  // m-html 的內容是資料、不是樣板：綁定後不得遞迴子節點（否則注入的 {{ }} / @click
+  // 會被求值執行，且僅首次如此、之後更新不會——行為不一致又是注入面）
+  const isHtml = node.hasAttribute('m-html');
   bindElement(node, scope);
+  if (isHtml) return;
 
   // 遞迴子節點（複製成陣列，避免動態改動干擾）
   [...node.childNodes].forEach((c) => walk(c, scope));
@@ -902,11 +923,15 @@ function setupRequest(el, scope, method, urlTpl) {
 // 路由比對：支援 /a/b 與 /a/:id（參數寫進 $route.params）
 function matchRoute(pattern, path) {
   const keys = [];
+  // 單趟處理：:param 換捕獲組，其餘 regex 特殊字元轉義（/a.b 的 . 不可當萬用字元）
   const rx = new RegExp(
     '^' +
-      pattern.replace(/:[^/]+/g, (m) => {
-        keys.push(m.slice(1));
-        return '([^/]+)';
+      pattern.replace(/:[^/]+|[.*+?^${}()|[\]\\]/g, (m) => {
+        if (m[0] === ':') {
+          keys.push(m.slice(1));
+          return '([^/]+)';
+        }
+        return '\\' + m;
       }) +
       '/?$'
   );
@@ -991,6 +1016,11 @@ function bindIf(node, scope) {
   });
 }
 
+// own property 賦值：外層 m-for / m-let 可能在原型鏈留下同名 getter-only 屬性，
+// 普通賦值在 strict mode（本檔是 module）會丟 TypeError → 一律用 defineProperty 蓋 own property
+const defVal = (o, k, v) =>
+  Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true });
+
 // 列表渲染 m-for="item in list" / "(item, i) in list"
 // 可加 m-key="item.id" 啟用 keyed diff：依 key 重用 / 移動節點，保留輸入焦點與狀態。
 function bindFor(node, scope, expr) {
@@ -1017,8 +1047,8 @@ function bindFor(node, scope, expr) {
       Object.defineProperty(child, itemName, { get: () => cell.item, enumerable: true, configurable: true });
       if (idxName) Object.defineProperty(child, idxName, { get: () => cell.i, enumerable: true, configurable: true });
     } else {
-      child[itemName] = item; // 無 key：整列重建，迴圈變數不會被換 → 普通賦值即可
-      if (idxName) child[idxName] = i;
+      defVal(child, itemName, item); // 無 key：整列重建，迴圈變數不會被換
+      if (idxName) defVal(child, idxName, i);
     }
     const el = tpl.cloneNode(true);
     const sc = makeScope(owner);
@@ -1049,10 +1079,13 @@ function bindFor(node, scope, expr) {
     // 有 m-key：依 key 重用 / 移動節點
     const oldByKey = new Map(blocks.map((b) => [b.key, b]));
     const probe = Object.create(scope); // 共用一個求 key 用的 scope，避免每列 new 一個
+    const seen = new Set(); // ponytail: 重複 key 只警告不修（會漏 DOM）；資料端修 key 才是正解
     let reused = 0;
     const next = list.map((item, i) => {
-      probe[itemName] = item;
+      defVal(probe, itemName, item);
       const key = evaluate(keyExpr, probe);
+      if (seen.has(key)) console.warn(`[mycel] m-for 重複 key（會導致節點洩漏）: ${key}`);
+      seen.add(key);
       let b = oldByKey.get(key);
       if (b) {
         oldByKey.delete(key);
@@ -1166,7 +1199,12 @@ function scopeCss(css, scope) {
           s = s.trim();
           if (!s) return '';
           if (s === ':host') return scope;
-          if (s.startsWith(':host')) return scope + s.slice(5); // :host(.x) 之類
+          if (s.startsWith(':host(')) {
+            // :host(.x):hover → tag.x:hover（去掉函式括號，否則是無效 selector）
+            const end = s.indexOf(')');
+            return scope + s.slice(6, end) + s.slice(end + 1);
+          }
+          if (s.startsWith(':host')) return scope + s.slice(5); // :host:hover 之類
           return scope + ' ' + s;
         })
         .filter(Boolean)
@@ -1279,10 +1317,8 @@ function define(tag, url) {
     // 內聯組件：頁面裡有 <template id="tag"> 就直接用其內容，免 fetch → 可 file:// 直接開，免 server。
     // 找不到才 fetch（需 server）。整棵組件樹都內聯時即可零 server 執行。
     const inlineEl = document.getElementById(tag);
-    const html =
-      inlineEl && inlineEl.tagName === 'TEMPLATE'
-        ? inlineEl.innerHTML
-        : await (await fetch(abs)).text();
+    const inline = !!(inlineEl && inlineEl.tagName === 'TEMPLATE'); // id 撞名的非 template 元素不算內聯
+    const html = inline ? inlineEl.innerHTML : await (await fetch(abs)).text();
     const doc = new DOMParser().parseFromString(html, 'text/html');
 
     // 組件檔內若再 import 其它組件，遞迴載入（href 相對於此組件檔）
@@ -1298,7 +1334,7 @@ function define(tag, url) {
 
     let opts = {};
     const code = scriptEl && scriptEl.textContent.trim();
-    if (code && inlineEl) {
+    if (code && inline) {
       // 內聯（file://）：blob module import 在 file:// 是 opaque origin 會被擋，
       // 改用 new Function 直接取 default（腳本形如 export default {…} → return {…}）。
       // 不支援 top-level import，但內聯組件用不到。
