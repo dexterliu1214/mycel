@@ -4,11 +4,17 @@
 
 ## 快速開始
 
-單檔組件需透過 HTTP 提供（瀏覽器不允許 `file://` 的 `fetch` / module import）：
+開發時透過 HTTP 提供（瀏覽器不允許 `file://` 的 `fetch` / module import）：
 
 ```bash
 node server.mjs          # 零依賴靜態伺服器
 # 開 http://localhost:5173
+```
+
+要離線分享／雙擊直接開，跑一次 build 產出單一 HTML（見「離線單檔」一節）：
+
+```bash
+node build.mjs app/index.html   # → app/index.standalone.html，file:// 可直接開
 ```
 
 ## 一個 .html = 一個組件
@@ -177,6 +183,7 @@ http.headers = () => ({ Authorization: 'Bearer ' + localStorage.token });  // �
 - `m-link="/path"`：前端導航（`pushState`，不重新整理）。
 - `m-route="/path"`：路徑符合才渲染（支援 `:param`，參數放進 `$route.params`）。`$route.path` 為目前路徑。
 - 伺服器需把未知路徑 fallback 到 `index.html`（`server.mjs` 已內建），重整才不會 404。
+- `file://` 開啟或 standalone 產物會**自動改用 hash 路由**（`#/path`，零設定）；頁面有 `<base href="/子路徑/">` 時比對會先去掉 base。
 
 **路由守衛 `beforeEach`**（未登入導去 /login 之類）：
 
@@ -388,6 +395,15 @@ app/components/
 
 `node server.mjs` 後開 `http://localhost:5173`，見 `index.html`：組件互相 import（`x-panel` → `x-counter`）、單檔組件裡的雙向綁定與列表（`x-todo`）。組件檔在 `components/`。
 
+## 離線單檔（build.mjs）
+
+`node build.mjs [輸入.html]` 把整棵組件樹內聯成單一 `X.standalone.html`，`file://` 雙擊即開、零 server：
+
+- 每個組件內聯成 `<template id="tag">`（`define` 優先取用內聯、免 fetch）；`<link rel="store">` 內聯成 `<script type="mycel/store">`。
+- 路由自動切成 hash 模式（`#/path`），與檔案路徑無關，放任意子路徑都能跑。
+- 打 `/api` 的頁面仍需後端——用 http 提供 standalone 檔即可正常。
+- standalone 是**產物**：改了 `mycel.js` 或組件檔要重跑 build 才會同步。
+
 ## 組件樣式（自動 scope）
 
 組件的 `<style>` 會在定義時**自動以 tag 名前綴**做 scope（注入 `<head>` 一次），所以選擇器直接寫相對的就好，不用每行重複 tag 名。用 `:host` 指元素本身：
@@ -405,8 +421,8 @@ app/components/
 
 ## 限制（刻意保持極簡）
 
-- `m-for` 預設整列重建；大型 / 可編輯清單請加 `m-key` 啟用 keyed diff（但 keyed 模式下 `{{ i }}` 索引不會在重排時更新）。
+- `m-for` 預設整列重建；大型 / 可編輯清單請加 `m-key` 啟用 keyed diff。
 - 無 Shadow DOM 真隔離；組件 `<style>` 用 tag 前綴 scope（自動），非完全封裝。
-- 路由為簡易版（`pushState` + 比對），有守衛（`beforeEach`）但無巢狀路由 / 過場。
+- 路由為簡易版（`pushState` / hash 自動切換 + 比對），有守衛（`beforeEach`）但無巢狀路由 / 過場。
 - 表達式以 `new Function` 求值（依字串快取編譯結果），請勿放入不可信內容。
 - slot 投影的內容綁定於外層 scope（非組件內部 scope）；組件需在初始 HTML 中就存在才會被外層 walk 綁定。
